@@ -49,6 +49,7 @@ function Card:abn_can_evolve()
 end
  
 -- Feed every joker's contexts to its evolution's progress function
+-- progress(card, context, ret): ret is what the joker itself returned for this context
 local calculate_joker_ref = Card.calculate_joker
 function Card:calculate_joker(context)
     local ret, post = calculate_joker_ref(self, context)
@@ -61,7 +62,7 @@ function Card:calculate_joker(context)
                 state.progress = 0
             end
             if evo.progress then
-                local n = evo.progress(self, context)
+                local n = evo.progress(self, context, ret)
                 if type(n) == 'number' and n > 0 then self:abn_add_progress(n) end
             end
         end
@@ -460,6 +461,205 @@ ABN.add_evolution('j_gros_michel', 'j_cutout_musa_paradisiaca', 1, {
     },
     progress = function(card, context)
         if context.end_of_round and context.main_eval and G.GAME.blind and G.GAME.blind.boss then
+            return 1
+        end
+    end,
+})
+
+-- 8 Ball -> Cue Ball: 8 Ball creates 3 Tarot cards
+ABN.add_evolution('j_8_ball', 'j_cutout_cue_ball', 3, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Create {C:attention}#2#{} {C:tarot}Tarot{} cards",
+            "with this Joker",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    progress = function(card, context, ret)
+        if context.individual and context.cardarea == G.play and ret then
+            local message = ret.message or (ret.extra and ret.extra.message)
+            if message == localize('k_plus_tarot') then
+                return 1
+            end
+        end
+    end,
+})
+
+-- Flower Pot -> Display Flower: score 2 hands with all four suits in the same blind
+ABN.add_evolution('j_flower_pot', 'j_cutout_display_flower', 2, {
+    per_blind = true,
+    loc = {
+        name = "Evolution",
+        text = {
+            "Score a hand with all {C:attention}4{} suits",
+            "{C:attention}#2#{} times in the same blind",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.before and context.scoring_hand then
+            local suits_found = 0
+            for _, suit in ipairs({ 'Hearts', 'Diamonds', 'Spades', 'Clubs' }) do
+                for _, scored_card in ipairs(context.scoring_hand) do
+                    if scored_card:is_suit(suit, true) then
+                        suits_found = suits_found + 1
+                        break
+                    end
+                end
+            end
+
+            if suits_found == 4 then
+                return 1
+            end
+        end
+    end,
+})
+
+-- Shoot the Moon -> Rainbow Queen: play a hand with four different suit Queens
+ABN.add_evolution('j_shoot_the_moon', 'j_cutout_rainbow_queen', 1, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Play a hand with {C:attention}4{} different",
+			"{C:attention}suits{} of {C:attention}Queens{}",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.before and context.full_hand then
+            local queen_suits = {}
+            local different_queen_suits = 0
+            for _, played_card in ipairs(context.full_hand) do
+                if played_card:get_id() == 12 and not SMODS.has_no_suit(played_card)
+                    and not queen_suits[played_card.base.suit] then
+                    queen_suits[played_card.base.suit] = true
+                    different_queen_suits = different_queen_suits + 1
+                end
+            end
+
+            if different_queen_suits >= 4 then
+                return 1
+            end
+        end
+    end,
+})
+
+-- Invisible Joker -> Tracing Paper: hold for 4 rounds
+ABN.add_evolution('j_invisible', 'j_cutout_tracing_paper', 4, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Hold for {C:attention}#2#{} rounds",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.end_of_round and context.main_eval then
+            return 1
+        end
+    end,
+})
+
+
+-- Burnt Joker -> Fireproof Joker: level up 3 hands
+ABN.add_evolution('j_burnt', 'j_cutout_fireproof_joker', 3, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Level up {C:attention}#2#{} poker hands",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.pre_discard and G.GAME.current_round.discards_used <= 0 and not context.hook then
+            return 1
+        end
+    end,
+})
+
+-- Cloud 9 -> Dark Cloud: earn $9 from this Joker
+ABN.add_evolution('j_cloud_9', 'j_cutout_dark_cloud', 9, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Earn {C:money}$#2#{} from this Joker",
+            "{C:inactive}(Currently {C:money}$#1#{C:inactive}/$#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.end_of_round and context.main_eval then
+            local nine_tally = 0
+            for _, playing_card in ipairs(G.playing_cards or {}) do
+                if playing_card:get_id() == 9 then
+                    nine_tally = nine_tally + 1
+                end
+            end
+            local dollars_per_nine = type(card.ability.extra) == 'number' and card.ability.extra or 1
+            return nine_tally * dollars_per_nine
+        end
+    end,
+})
+
+-- Reserved Parking -> Private Parking: play a hand with a modded face card held in hand
+ABN.add_evolution('j_reserved_parking', 'j_cutout_private_parking', 1, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Play a hand with a {C:attention}Modded{}",
+            "{C:attention}face{} card held in hand",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.before then
+            local vanilla_ranks = {
+                ['2'] = true, ['3'] = true, ['4'] = true, ['5'] = true, ['6'] = true, ['7'] = true, ['8'] = true,
+                ['9'] = true, ['10'] = true, Jack = true, Queen = true, King = true, Ace = true,
+            }
+            local vanilla_suits = { Hearts = true, Diamonds = true, Spades = true, Clubs = true }
+            for _, held_card in ipairs(G.hand.cards) do
+                if held_card:is_face() then
+                    local modded_rank = not SMODS.has_no_rank(held_card)
+                        and not vanilla_ranks[held_card.base.value]
+                    local modded_suit = not SMODS.has_no_suit(held_card)
+                        and not vanilla_suits[held_card.base.suit]
+                    if modded_rank or modded_suit then
+                        return 1
+                    end
+                end
+            end
+        end
+    end,
+})
+
+-- Mail-In Rebate -> Return to Sender: earn $15 from this Joker
+ABN.add_evolution('j_mail', 'j_cutout_return_to_sender', 15, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Earn {C:money}$#2#{} from this Joker",
+            "{C:inactive}(Currently {C:money}$#1#{C:inactive}/$#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.discard and context.other_card and not context.other_card.debuff
+            and context.other_card:get_id() == G.GAME.current_round.mail_card.id then
+            return type(card.ability.extra) == 'number' and card.ability.extra or 5
+        end
+    end,
+})
+
+-- To the Moon -> Big Surge: have $30 or more
+ABN.add_evolution('j_to_the_moon', 'j_cutout_big_surge', 1, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Have {C:money}$30{} or more",
+        },
+    },
+    progress = function(card, context)
+        if not card.ability.abn_evo.ready and G.GAME.dollars >= 30 then
             return 1
         end
     end,

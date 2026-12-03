@@ -1,6 +1,5 @@
 ABN = ABN or {}
-ABN.evolutions = {}
- 
+ABN.evolutions = {} 
 function ABN.add_evolution(key, evo, amount, opts)
     opts = opts or {}
     ABN.evolutions[key] = {
@@ -8,6 +7,7 @@ function ABN.add_evolution(key, evo, amount, opts)
         evo = evo,
         amount = amount,
         progress = opts.progress,
+        on_tag = opts.on_tag,
         carry = opts.carry,
         per_blind = opts.per_blind,
         on_evolve = opts.on_evolve,
@@ -467,6 +467,8 @@ ABN.add_evolution('j_gros_michel', 'j_cutout_musa_paradisiaca', 1, {
 })
 
 -- 8 Ball -> Cue Ball: 8 Ball creates 3 Tarot cards
+-- Uses the third `ret` argument: the 8 Ball's own return value for this context,
+-- which only carries the "+Tarot" message when a Tarot was actually created.
 ABN.add_evolution('j_8_ball', 'j_cutout_cue_ball', 3, {
     loc = {
         name = "Evolution",
@@ -522,7 +524,7 @@ ABN.add_evolution('j_shoot_the_moon', 'j_cutout_rainbow_queen', 1, {
         name = "Evolution",
         text = {
             "Play a hand with {C:attention}4{} different",
-			"{C:attention}suits{} of {C:attention}Queens{}",
+            "suits of {C:attention}Queens{}",
             "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
         },
     },
@@ -561,8 +563,8 @@ ABN.add_evolution('j_invisible', 'j_cutout_tracing_paper', 4, {
     end,
 })
 
-
 -- Burnt Joker -> Fireproof Joker: level up 3 hands
+-- Counts each time Burnt Joker triggers (first discard of the round), same condition as vanilla.
 ABN.add_evolution('j_burnt', 'j_cutout_fireproof_joker', 3, {
     loc = {
         name = "Evolution",
@@ -578,7 +580,8 @@ ABN.add_evolution('j_burnt', 'j_cutout_fireproof_joker', 3, {
     end,
 })
 
--- Cloud 9 -> Dark Cloud: earn $9 from this Joker
+-- Cloud 9 -> Dark Cloud: earn $9 from this Joker (total, across rounds)
+-- Cloud 9 pays through calc_dollar_bonus, so the payout is recomputed here at end of round.
 ABN.add_evolution('j_cloud_9', 'j_cutout_dark_cloud', 9, {
     loc = {
         name = "Evolution",
@@ -606,8 +609,8 @@ ABN.add_evolution('j_reserved_parking', 'j_cutout_private_parking', 1, {
     loc = {
         name = "Evolution",
         text = {
-            "Play a hand with a {C:attention}Modded{}",
-            "{C:attention}face{} card held in hand",
+            "Play a hand with a {C:attention}Modded Rank{} or {C:attention}Modded Suit{}",
+            "face card held in hand",
             "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
         },
     },
@@ -633,7 +636,7 @@ ABN.add_evolution('j_reserved_parking', 'j_cutout_private_parking', 1, {
     end,
 })
 
--- Mail-In Rebate -> Return to Sender: earn $15 from this Joker
+-- Mail-In Rebate -> Return to Sender: earn $15 from this Joker (total, across rounds)
 ABN.add_evolution('j_mail', 'j_cutout_return_to_sender', 15, {
     loc = {
         name = "Evolution",
@@ -660,6 +663,58 @@ ABN.add_evolution('j_to_the_moon', 'j_cutout_big_surge', 1, {
     },
     progress = function(card, context)
         if not card.ability.abn_evo.ready and G.GAME.dollars >= 30 then
+            return 1
+        end
+    end,
+})
+
+-- Hallucination -> Hallucinogenic Joker: open 5 Booster Packs
+ABN.add_evolution('j_hallucination', 'j_cutout_hallucinogenic_joker', 5, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Open {C:attention}#2#{} Booster Packs",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    progress = function(card, context)
+        if context.open_booster then
+            return 1
+        end
+    end,
+})
+
+do
+    local original_add_tag = add_tag
+    function add_tag(tag, immediate)
+        local result = original_add_tag(tag, immediate)
+        if tag and G.jokers and G.jokers.cards then
+            for _, joker in ipairs(G.jokers.cards) do
+                local evo = ABN.get_evolution(joker)
+                if evo and evo.on_tag and not joker.debuff then
+                    joker:abn_init_evo()
+                    if not joker.ability.abn_evo.ready then
+                        local n = evo.on_tag(joker, tag)
+                        if type(n) == 'number' and n > 0 then joker:abn_add_progress(n) end
+                    end
+                end
+            end
+        end
+        return result
+    end
+end
+
+-- Diet Cola -> Cola Wine: obtain 2 Double Tags
+ABN.add_evolution('j_diet_cola', 'j_cutout_cola_wine', 2, {
+    loc = {
+        name = "Evolution",
+        text = {
+            "Obtain {C:attention}#2#{} Double Tags",
+            "{C:inactive}(Currently {C:attention}#1#{C:inactive}/#2#)",
+        },
+    },
+    on_tag = function(card, tag)
+        if tag.key == 'tag_double' or tag.name == 'Double Tag' then
             return 1
         end
     end,
